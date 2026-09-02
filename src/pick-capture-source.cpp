@@ -5,6 +5,8 @@
 #include <util/windows/window-helpers.h>
 
 #include <algorithm>
+#include <atomic>
+#include <cstdint>
 #include <mutex>
 #include <string>
 #include <thread>
@@ -47,6 +49,7 @@ constexpr const char *S_INSET_B = "inset_b";
 constexpr const char *S_CORNER_MODE = "corner_mode";
 constexpr const char *S_CORNER_RADIUS = "corner_radius";
 constexpr const char *S_CORNER_AA = "corner_aa";
+constexpr const char *S_SCALE_MODE = "scale_mode";
 constexpr const char *S_CAPTURE_CURSOR = "capture_cursor";
 constexpr const char *S_METHOD = "method";
 constexpr const char *S_FORCE_SDR = "force_sdr";
@@ -59,8 +62,15 @@ enum CornerMode { CORNER_OFF = 0, CORNER_AUTO = 1, CORNER_CUSTOM = 2 };
 enum SubAnchor { ANCHOR_TOP_LEFT = 0, ANCHOR_PROPORTIONAL = 1 };
 enum OnMissing { MISSING_LAST_FRAME = 0, MISSING_TRANSPARENT = 1, MISSING_BLACK = 2 };
 
+/* 放大取樣方式。數值要固定，存檔相容。 */
+enum ScaleMode { SCALE_SHARP = 0, SCALE_BICUBIC = 1, SCALE_BILINEAR = 2, SCALE_POINT = 3 };
+
 /* 找不到視窗時每隔多久重找一次（秒），對照 win-capture 的 WC_CHECK_TIMER */
 constexpr float kWindowSearchInterval = 1.0f;
+
+/* 屬性視窗開著的時候，每隔多久檢查一次桌面上的視窗有沒有變（秒）。
+ * 只在對話方塊開著時才做，關著時完全不花成本。 */
+constexpr float kWindowListPollInterval = 1.0f;
 
 /* 視窗跨到另一台螢幕時，要連續維持多久才真的切換擷取來源（秒）。
  * 沒有這個去抖，把視窗慢慢拖過螢幕交界會反覆重建 WGC 工作階段。 */
@@ -93,6 +103,8 @@ struct Settings {
 	int corner_mode = CORNER_AUTO;
 	double corner_radius = 8.0;
 	double corner_aa = 1.0;
+
+	int scale_mode = SCALE_SHARP;
 
 	bool capture_cursor = true;
 	int method = 0;
@@ -142,7 +154,39 @@ struct PickCapture {
 	gs_eparam_t *param_aa = nullptr;
 
 	obs_hotkey_id repick_hotkey = OBS_INVALID_HOTKEY_ID;
+
+	/* 屬性對話方塊開著的數量。OBS 重新載入屬性時會先建新的 obs_properties_t
+	 * 再銷毀舊的，所以用計數而不是布林值。由 UI 執行緒加減、繪圖執行緒讀取。 */
+	std::atomic<int> props_open{0};
+
+	/* --- 視窗清單輪詢狀態，只在繪圖執行緒使用 --- */
+	bool polling_window_list = false;
+	float window_list_timer = 0.0f;
+	uint64_t window_list_sig = 0;
 };
+
+/* 掛在 obs_properties_t 上的守衛：對話方塊關閉（或重新載入）時 OBS 會銷毀
+ * properties，藉此把 props_open 減回去。用弱參考確認來源還活著才碰它。 */
+struct PropsGuard {
+	obs_weak_source_t *weak = nullptr;
+	PickCapture *ctx = nullptr;
+};
+
+void props_guard_destroy(void *param)
+{
+	auto *guard = static_cast<PropsGuard *>(param);
+	if (!guard)
+		return;
+
+	obs_source_t *source = obs_weak_source_get_source(guard->weak);
+	if (source) {
+		guard->ctx->props_open.fetch_sub(1);
+		obs_source_release(source);
+	}
+
+	obs_weak_source_release(guard->weak);
+	delete guard;
+}
 
 /* ------------------------------------------------------------------------- */
 /* 設定讀取                                                                    */
@@ -179,6 +223,7 @@ Settings read_settings(obs_data_t *data)
 	s.corner_mode = static_cast<int>(obs_data_get_int(data, S_CORNER_MODE));
 	s.corner_radius = obs_data_get_double(data, S_CORNER_RADIUS);
 	s.corner_aa = obs_data_get_double(data, S_CORNER_AA);
+	s.scale_mode = static_cast<int>(obs_data_get_int(data, S_SCALE_MODE));
 
 	s.capture_cursor = obs_data_get_bool(data, S_CAPTURE_CURSOR);
 	s.method = static_cast<int>(obs_data_get_int(data, S_METHOD));
@@ -358,6 +403,7 @@ void pc_defaults(obs_data_t *defaults)
 	obs_data_set_default_int(defaults, S_CORNER_MODE, CORNER_AUTO);
 	obs_data_set_default_double(defaults, S_CORNER_RADIUS, 8.0);
 	obs_data_set_default_double(defaults, S_CORNER_AA, 1.0);
+	obs_data_set_default_int(defaults, S_SCALE_MODE, SCALE_SHARP);
 	obs_data_set_default_bool(defaults, S_CAPTURE_CURSOR, true);
 	obs_data_set_default_int(defaults, S_METHOD, 0);
 	obs_data_set_default_bool(defaults, S_FORCE_SDR, false);
@@ -387,6 +433,38 @@ void pc_enum_active_sources(void *data, obs_source_enum_proc_t cb, void *param)
 		cb(ctx->source, ctx->child, param);
 }
 
+/* 屬性對話方塊開著的期間，偵測到桌面上有應用開啟／關閉／最小化就重建一次
+ * 屬性，讓視窗下拉清單不會停在打開對話方塊當下的快照。 */
+void poll_window_list(PickCapture *ctx, float seconds)
+{
+	const bool open = ctx->props_open.load(std::memory_order_relaxed) > 0;
+
+	if (open != ctx->polling_window_list) {
+		ctx->polling_window_list = open;
+		ctx->window_list_timer = 0.0f;
+		/* 剛打開時清單本來就是新的，只記下基準，不必馬上重建 */
+		if (open)
+			ctx->window_list_sig = pc::window_list_signature();
+		return;
+	}
+
+	if (!open)
+		return;
+
+	ctx->window_list_timer += seconds;
+	if (ctx->window_list_timer < kWindowListPollInterval)
+		return;
+
+	ctx->window_list_timer = 0.0f;
+
+	const uint64_t sig = pc::window_list_signature();
+	if (sig == ctx->window_list_sig)
+		return;
+
+	ctx->window_list_sig = sig;
+	obs_source_update_properties(ctx->source);
+}
+
 void pc_tick(void *data, float seconds)
 {
 	auto *ctx = static_cast<PickCapture *>(data);
@@ -398,6 +476,8 @@ void pc_tick(void *data, float seconds)
 	}
 
 	pc::DpiScope dpi;
+
+	poll_window_list(ctx, seconds);
 
 	pc::Rect target;
 	pc::CornerRadii radii;
@@ -542,16 +622,44 @@ enum gs_color_space pc_get_color_space(void *data, size_t count, const enum gs_c
 	return space;
 }
 
-/* 把已裁切好的紋理畫出來（必要時套圓角遮罩） */
+/* 縮放取樣方式對應到 effect 裡的技術名稱 */
+const char *scale_technique(int scale_mode)
+{
+	switch (scale_mode) {
+	case SCALE_BICUBIC:
+		return "DrawBicubic";
+	case SCALE_BILINEAR:
+		return "Draw";
+	case SCALE_POINT:
+		return "DrawPoint";
+	default:
+		return "DrawSharp";
+	}
+}
+
+/* 把已裁切好的紋理畫出來：依設定的方式取樣縮放，必要時套圓角遮罩。
+ *
+ * 這裡是 1:1 畫出 cx*cy 的 sprite，實際的縮放來自場景項目的變形矩陣，
+ * 所以取樣（＝畫質）就發生在我們自己的 shader 裡。使用者若另外設了場景項目
+ * 的「縮放濾鏡」，OBS 會改成先把我們 1:1 畫進中繼紋理再自己縮放，那時這裡的
+ * 設定不生效 —— 各技術在 1:1 下都會退化成原值，不會疊加副作用。 */
 void draw_result(PickCapture *ctx, gs_texture_t *texture, uint32_t cx, uint32_t cy)
 {
 	const bool linear_srgb = gs_get_linear_srgb();
 	const bool previous = gs_framebuffer_srgb_enabled();
 	gs_enable_framebuffer_srgb(linear_srgb);
 
-	const bool rounded = ctx->radii.any() && ctx->effect && ctx->param_image;
+	float aa = 1.0f;
+	int scale_mode = SCALE_SHARP;
+	{
+		std::lock_guard<std::mutex> lock(ctx->settings_mutex);
+		aa = static_cast<float>(ctx->settings.corner_aa);
+		scale_mode = ctx->settings.scale_mode;
+	}
 
-	if (rounded) {
+	if (ctx->effect && ctx->param_image) {
+		/* 綁 sRGB view 時硬體取樣就已經解碼成 linear，shader 不可以再解一次，
+		 * 否則等於套了兩次 gamma，畫面會整個變暗。 */
 		if (linear_srgb)
 			gs_effect_set_texture_srgb(ctx->param_image, texture);
 		else
@@ -565,17 +673,13 @@ void draw_result(PickCapture *ctx, gs_texture_t *texture, uint32_t cx, uint32_t 
 		vec4_set(&radii, ctx->radii.tl, ctx->radii.tr, ctx->radii.br, ctx->radii.bl);
 		gs_effect_set_vec4(ctx->param_radii, &radii);
 
-		float aa = 1.0f;
-		{
-			std::lock_guard<std::mutex> lock(ctx->settings_mutex);
-			aa = static_cast<float>(ctx->settings.corner_aa);
-		}
 		gs_effect_set_float(ctx->param_aa, aa > 0.0f ? aa : 1.0f);
 
-		const char *tech = linear_srgb ? "DrawSrgbDecompress" : "Draw";
+		const char *tech = scale_technique(scale_mode);
 		while (gs_effect_loop(ctx->effect, tech))
 			gs_draw_sprite(texture, 0, cx, cy);
 	} else {
+		/* effect 載入失敗時的退路：沒有圓角也沒有取樣選擇，但至少畫得出來 */
 		gs_effect_t *effect = obs_get_base_effect(OBS_EFFECT_DEFAULT);
 		gs_eparam_t *image = gs_effect_get_param_by_name(effect, "image");
 
@@ -853,8 +957,18 @@ bool pc_mode_changed(obs_properties_t *props, obs_property_t *prop, obs_data_t *
 
 obs_properties_t *pc_properties(void *data)
 {
+	auto *ctx = static_cast<PickCapture *>(data);
+
 	obs_properties_t *props = obs_properties_create();
 	obs_property_t *prop = nullptr;
+
+	/* data 為 nullptr 代表這是「加入來源」對話方塊在問來源型別的屬性，
+	 * 那時候還沒有實體可以輪詢。 */
+	if (ctx) {
+		auto *guard = new PropsGuard{obs_source_get_weak_source(ctx->source), ctx};
+		ctx->props_open.fetch_add(1);
+		obs_properties_set_param(props, guard, props_guard_destroy);
+	}
 
 	prop = obs_properties_add_list(props, S_MODE, T_("PickCapture.Mode"), OBS_COMBO_TYPE_LIST,
 				       OBS_COMBO_FORMAT_INT);
@@ -882,6 +996,7 @@ obs_properties_t *pc_properties(void *data)
 				       OBS_COMBO_FORMAT_STRING);
 	pc::fill_window_property_list(reinterpret_cast<obs_property *>(prop), false);
 	obs_property_set_modified_callback(prop, pc_mode_changed);
+	obs_property_t *window_prop = prop;
 
 	prop = obs_properties_add_list(props, S_PRIORITY, T_("PickCapture.Priority"), OBS_COMBO_TYPE_LIST,
 				       OBS_COMBO_FORMAT_INT);
@@ -928,6 +1043,14 @@ obs_properties_t *pc_properties(void *data)
 	obs_properties_add_float_slider(props, S_CORNER_AA, T_("PickCapture.CornerAA"), 0.5, 4.0, 0.1);
 
 	/* --- 擷取設定 --- */
+	prop = obs_properties_add_list(props, S_SCALE_MODE, T_("PickCapture.ScaleMode"), OBS_COMBO_TYPE_LIST,
+				       OBS_COMBO_FORMAT_INT);
+	obs_property_list_add_int(prop, T_("PickCapture.ScaleMode.Sharp"), SCALE_SHARP);
+	obs_property_list_add_int(prop, T_("PickCapture.ScaleMode.Bicubic"), SCALE_BICUBIC);
+	obs_property_list_add_int(prop, T_("PickCapture.ScaleMode.Bilinear"), SCALE_BILINEAR);
+	obs_property_list_add_int(prop, T_("PickCapture.ScaleMode.Point"), SCALE_POINT);
+	obs_property_set_long_description(prop, T_("PickCapture.ScaleMode.Tip"));
+
 	obs_properties_add_bool(props, S_CAPTURE_CURSOR, T_("PickCapture.CaptureCursor"));
 
 	prop = obs_properties_add_list(props, S_METHOD, T_("PickCapture.Method"), OBS_COMBO_TYPE_LIST,
@@ -938,8 +1061,11 @@ obs_properties_t *pc_properties(void *data)
 
 	obs_properties_add_bool(props, S_FORCE_SDR, T_("PickCapture.ForceSdr"));
 
-	obs_data_t *settings = data ? obs_source_get_settings(static_cast<PickCapture *>(data)->source) : nullptr;
+	obs_data_t *settings = ctx ? obs_source_get_settings(ctx->source) : nullptr;
 	if (settings) {
+		/* 清單會隨著應用開關而變動（屬性視窗開著時還會自動重建），所以已經
+		 * 選好、但目前不在清單裡的視窗要補回去，否則選取結果會被洗掉。 */
+		ms_check_window_property_setting(props, window_prop, settings, S_WINDOW, 0);
 		update_visibility(props, settings);
 		obs_data_release(settings);
 	}

@@ -1,13 +1,16 @@
-/* obs-pickcapture —— 圓角遮罩
+/* obs-pickcapture —— 區域繪製（縮放取樣 + 圓角遮罩）
  *
- * 把已經裁切好的區域紋理畫出來，並依四個角各自的半徑把角落削成透明，
- * 讓輸出跟 Windows 11 的圓角視窗形狀一致。
+ * 把已經裁切好的區域紋理畫出來、依選定的取樣方式縮放，並依四個角各自的半徑
+ * 把角落削成透明，讓輸出跟 Windows 11 的圓角視窗形狀一致。
  *
  * 半徑由 C++ 端依視窗樣式與 DPI 推導，並且只有「真的貼齊視窗外框」的角
  * 才會拿到非零半徑（見 win/corners.cpp 的 radii_for_region）。
  *
  * 注意：OBS 的來源輸出是「直通 alpha」（合成時用 SRCALPHA / INVSRCALPHA），
  * 所以這裡只乘 .a，不可以預乘 rgb —— 預乘會在邊緣產生一圈暗邊。
+ *
+ * 色彩空間交給硬體處理：C++ 端在 linear sRGB 模式下綁 sRGB 紋理 view，
+ * 取樣結果本來就是 linear，這裡不可以再做一次 sRGB → linear 轉換。
  */
 
 uniform float4x4 ViewProj;
@@ -28,6 +31,12 @@ sampler_state def_sampler {
 	AddressV = Clamp;
 };
 
+sampler_state point_sampler {
+	Filter   = Point;
+	AddressU = Clamp;
+	AddressV = Clamp;
+};
+
 struct VertInOut {
 	float4 pos : POSITION;
 	float2 uv  : TEXCOORD0;
@@ -39,13 +48,6 @@ VertInOut VSDefault(VertInOut vert_in)
 	vert_out.pos = mul(float4(vert_in.pos.xyz, 1.0), ViewProj);
 	vert_out.uv  = vert_in.uv;
 	return vert_out;
-}
-
-/* 這裡自己實作 sRGB 轉換而不 #include "color.effect"，
- * 是為了不依賴 libobs 的 data 目錄相對路徑解析。 */
-float3 srgb_nonlinear_to_linear(float3 v)
-{
-	return (v <= 0.04045) ? (v / 12.92) : pow(abs((v + 0.055) / 1.055), 2.4);
 }
 
 /* 圓角矩形的 signed distance field：
@@ -77,6 +79,74 @@ float corner_alpha(float2 uv)
 	return saturate(0.5 - d / max(aa, 0.0001));
 }
 
+/* --------------------------------------------------------------------------
+ * 縮放取樣
+ *
+ * 這幾個技術是給「場景項目的縮放濾鏡＝停用」時用的 —— 那是 OBS 的預設值，
+ * 此時來源是直接套著項目的變形矩陣畫出去，取樣就發生在這裡。使用者若自己去
+ * 設了場景項目的縮放濾鏡，OBS 會改成先把我們 1:1 畫進中繼紋理再自己縮放，
+ * 這裡的選擇就不生效（此時各技術在 1:1 下都會退化成原值，不會有副作用）。
+ * -------------------------------------------------------------------------- */
+
+/* 「銳利」：把雙線性的漸層壓縮到剛好一個輸出像素寬。
+ * 邊緣跟點取樣一樣硬，但因為過渡固定是一個像素，非整數倍率下不會出現
+ * 筆畫忽粗忽細的問題 —— 放大文字與介面用這個。 */
+float2 sharp_uv(float2 uv)
+{
+	float2 t = uv * size;
+
+	/* 一個輸出像素在來源上佔幾個 texel：放大時 < 1，1:1 或縮小時 >= 1。
+	 * 跟 libobs 的 area.effect 一樣用 ddx/ddy 取，不考慮旋轉。 */
+	float2 texels_per_pixel = max(abs(float2(ddx(t.x), ddy(t.y))), 0.00001);
+
+	float2 centre = floor(t - 0.5) + 0.5;
+	float2 f = t - centre;
+
+	/* w >= 1（沒放大）時退化成原本的雙線性 */
+	f = saturate((f - 0.5) / texels_per_pixel + 0.5);
+
+	return (centre + f) / size;
+}
+
+/* Mitchell-Netravali B=0 C=0.75，跟 libobs 的 bicubic_scale.effect 同一組係數。
+ * 回傳的是 -1 / 0 / +1 / +2 這四個 texel 的權重。 */
+float4 bicubic_weights(float x)
+{
+	return float4(((-0.75 * x + 1.5) * x - 0.75) * x,
+	              (1.25 * x - 2.25) * x * x + 1.0,
+	              ((-1.25 * x + 1.5) * x + 0.75) * x,
+	              (0.75 * x - 0.75) * x * x);
+}
+
+float4 bicubic_row(float2 uv, float4 wx, float2 texel)
+{
+	float4 c  = image.Sample(def_sampler, uv + float2(-texel.x, 0.0)) * wx.x;
+	c        += image.Sample(def_sampler, uv) * wx.y;
+	c        += image.Sample(def_sampler, uv + float2(texel.x, 0.0)) * wx.z;
+	c        += image.Sample(def_sampler, uv + float2(texel.x * 2.0, 0.0)) * wx.w;
+	return c;
+}
+
+float4 bicubic_sample(float2 uv)
+{
+	float2 texel = 1.0 / size;
+	float2 t = uv * size - 0.5;
+	float2 i = floor(t);
+	float2 f = t - i;
+
+	float4 wx = bicubic_weights(f.x);
+	float4 wy = bicubic_weights(f.y);
+
+	/* 以 i 那個 texel 的中心當基準點 */
+	float2 base = (i + 0.5) * texel;
+
+	float4 c  = bicubic_row(base + float2(0.0, -texel.y), wx, texel) * wy.x;
+	c        += bicubic_row(base, wx, texel) * wy.y;
+	c        += bicubic_row(base + float2(0.0, texel.y), wx, texel) * wy.z;
+	c        += bicubic_row(base + float2(0.0, texel.y * 2.0), wx, texel) * wy.w;
+	return c;
+}
+
 float4 PSDraw(VertInOut vert_in) : TARGET
 {
 	float4 rgba = image.Sample(def_sampler, vert_in.uv);
@@ -84,10 +154,23 @@ float4 PSDraw(VertInOut vert_in) : TARGET
 	return rgba;
 }
 
-float4 PSDrawSrgbDecompress(VertInOut vert_in) : TARGET
+float4 PSDrawSharp(VertInOut vert_in) : TARGET
 {
-	float4 rgba = image.Sample(def_sampler, vert_in.uv);
-	rgba.rgb = srgb_nonlinear_to_linear(rgba.rgb);
+	float4 rgba = image.Sample(def_sampler, sharp_uv(vert_in.uv));
+	rgba.a *= corner_alpha(vert_in.uv);
+	return rgba;
+}
+
+float4 PSDrawBicubic(VertInOut vert_in) : TARGET
+{
+	float4 rgba = bicubic_sample(vert_in.uv);
+	rgba.a *= corner_alpha(vert_in.uv);
+	return rgba;
+}
+
+float4 PSDrawPoint(VertInOut vert_in) : TARGET
+{
+	float4 rgba = image.Sample(point_sampler, vert_in.uv);
 	rgba.a *= corner_alpha(vert_in.uv);
 	return rgba;
 }
@@ -101,11 +184,29 @@ technique Draw
 	}
 }
 
-technique DrawSrgbDecompress
+technique DrawSharp
 {
 	pass
 	{
 		vertex_shader = VSDefault(vert_in);
-		pixel_shader  = PSDrawSrgbDecompress(vert_in);
+		pixel_shader  = PSDrawSharp(vert_in);
+	}
+}
+
+technique DrawBicubic
+{
+	pass
+	{
+		vertex_shader = VSDefault(vert_in);
+		pixel_shader  = PSDrawBicubic(vert_in);
+	}
+}
+
+technique DrawPoint
+{
+	pass
+	{
+		vertex_shader = VSDefault(vert_in);
+		pixel_shader  = PSDrawPoint(vert_in);
 	}
 }

@@ -1,5 +1,7 @@
 #include "win/window-list.hpp"
 
+#include <dwmapi.h>
+
 #include <obs-properties.h>
 #include <util/dstr.h>
 #include <util/windows/window-helpers.h>
@@ -121,6 +123,52 @@ void fill_window_property_list(obs_property *prop, bool include_minimized)
 
 	const auto mode = include_minimized ? INCLUDE_MINIMIZED : EXCLUDE_MINIMIZED;
 	ms_fill_window_list(reinterpret_cast<obs_property_t *>(prop), mode, nullptr);
+}
+
+/* 對照 libobs window-helpers.c 的 check_window_valid(EXCLUDE_MINIMIZED)。
+ * 那支是 static 的沒有匯出，這裡照抄判斷條件，簽章才會跟真正的清單同步。
+ * 另外多排除本行程的視窗 —— OBS 自己的對話方塊（包含屬性視窗本身）開開關關
+ * 不該被當成「桌面上的應用變了」。 */
+static bool window_is_listable(HWND hwnd)
+{
+	if (!IsWindowVisible(hwnd) || IsIconic(hwnd))
+		return false;
+
+	DWORD cloaked = 0;
+	if (SUCCEEDED(DwmGetWindowAttribute(hwnd, DWMWA_CLOAKED, &cloaked, sizeof(cloaked))) && cloaked != 0)
+		return false;
+
+	if (GetWindowLongPtrW(hwnd, GWL_EXSTYLE) & WS_EX_TOOLWINDOW)
+		return false;
+	if (GetWindowLongPtrW(hwnd, GWL_STYLE) & WS_CHILD)
+		return false;
+
+	RECT rect = {};
+	if (!GetClientRect(hwnd, &rect) || rect.right == 0 || rect.bottom == 0)
+		return false;
+
+	DWORD pid = 0;
+	GetWindowThreadProcessId(hwnd, &pid);
+	return pid != GetCurrentProcessId();
+}
+
+uint64_t window_list_signature()
+{
+	/* FNV-1a 64 */
+	uint64_t hash = 14695981039346656037ull;
+
+	for (HWND hwnd = GetTopWindow(nullptr); hwnd; hwnd = GetWindow(hwnd, GW_HWNDNEXT)) {
+		if (!window_is_listable(hwnd))
+			continue;
+
+		const auto value = static_cast<uint64_t>(reinterpret_cast<uintptr_t>(hwnd));
+		for (int i = 0; i < 8; ++i) {
+			hash ^= (value >> (i * 8)) & 0xff;
+			hash *= 1099511628211ull;
+		}
+	}
+
+	return hash;
 }
 
 std::string window_title(HWND hwnd)

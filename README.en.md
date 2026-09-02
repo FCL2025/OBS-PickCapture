@@ -123,7 +123,7 @@ display capture**, so you don't pay for it multiple times.
 | **Mode** | Fixed region / Follow a window |
 | **Display** | "Automatic" by default — derived from where the region is. You rarely need to touch it |
 | **X / Y / Width / Height** | Fixed-region coordinates; type exact values here if you like |
-| **Window** | The target in follow mode; the list matches OBS's own Window Capture exactly |
+| **Window** | The target in follow mode; the list matches OBS's own Window Capture exactly. While the properties dialog is open the list refreshes itself as apps open and close, so you don't have to close and reopen it |
 | **Window match priority** | For apps whose title changes (browsers, editors) pick **Class** or **Executable**, otherwise switching tabs loses the window |
 | **Follow** | Turn it off to freeze the area at wherever the window first was |
 | **Capture only a sub-area of the window** | Used with the relative coordinates below (filled in for you if you picked with `Ctrl`+drag) |
@@ -132,6 +132,7 @@ display capture**, so you don't pay for it multiple times.
 | **When the window is missing or minimized** | Keep the last frame / transparent / black |
 | **Rounded corners** | Off / Automatic (match the window) / Custom radius. Automatic = 8 DIP for normal windows, 4 DIP for pop-ups, 0 when maximized, scaled by DPI |
 | **Corner smoothing** | Antialiasing width of the mask edge, 1px by default |
+| **Upscaling** | How the region is sampled when the scene item is scaled up. **Sharp** (default) squeezes the bilinear transition down to exactly one output pixel, so text and UI stay crisp at any ratio; Bicubic / Bilinear / Point are also available. Ignored if you set OBS's own Scale Filtering on the scene item, since OBS then does the scaling |
 | **Capture cursor** | Passed through to the internal display capture |
 | **Capture method** | Automatic / DXGI / WGC, passed through to the internal display capture |
 
@@ -157,7 +158,15 @@ Any other language falls back to English. All three files have identical key set
 
 ## Installation
 
-Build from source for now (see below). The build script deploys to:
+Download `obs-pickcapture-<version>-windows-x64.zip` from
+[Releases](https://github.com/FCL2025/OBS-PickCapture/releases), unzip it, and drop the
+`obs-pickcapture\` folder into:
+
+```
+%PROGRAMDATA%\obs-studio\plugins\
+```
+
+The result should look like this; restart OBS and it loads:
 
 ```
 %PROGRAMDATA%\obs-studio\plugins\obs-pickcapture\
@@ -165,6 +174,8 @@ Build from source for now (see below). The build script deploys to:
     data\effects\rounded-corners.effect
     data\locale\*.ini
 ```
+
+You can also build from source (see below) — the build script deploys to the same place.
 
 > **Note**: OBS 32 on Windows scans `%PROGRAMDATA%` for user plugins, not the older
 > `%APPDATA%`. Put it in the wrong place and OBS ignores it completely — not even a line

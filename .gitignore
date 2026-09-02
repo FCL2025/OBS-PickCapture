@@ -32,3 +32,6 @@ install_manifest.txt
 .idea/
 Thumbs.db
 desktop.ini
+
+# 發行壓縮檔
+dist/

@@ -2,6 +2,7 @@
 
 #include <windows.h>
 
+#include <cstdint>
 #include <string>
 #include <vector>
 
@@ -27,6 +28,11 @@ HWND find_window_by_setting(const std::string &setting, int priority, bool inclu
 
 /* 把目前的視窗清單填進 OBS 的下拉屬性（沿用 ms_fill_window_list）。 */
 void fill_window_property_list(obs_property *prop, bool include_minimized);
+
+/* 目前「會出現在上面那份清單裡」的視窗集合的簽章。
+ * 用來便宜地偵測有沒有應用開啟／關閉／最小化 —— 真的重建清單要對每個視窗
+ * 開 process handle 取 exe 名稱，不適合每秒做一次。 */
+uint64_t window_list_signature();
 
 std::string window_title(HWND hwnd);
 std::string window_class_name(HWND hwnd);
