@@ -111,3 +111,21 @@ if(DEPLOY_TO_OBS)
     COMMAND ${CMAKE_COMMAND} -E copy_directory "${CMAKE_SOURCE_DIR}/data" "${_deploy_root}/data"
     COMMENT "部署到 ${_deploy_root}")
 endif()
+
+# ---------------------------------------------------------------------------
+# 驗證用的獨立探針（不屬於外掛，也不連結 libobs）
+#   cmake --build build --config RelWithDebInfo --target pickcapture-probe
+# ---------------------------------------------------------------------------
+add_executable(pickcapture-probe EXCLUDE_FROM_ALL
+  tools/geometry-probe.cpp
+  src/win/geometry.cpp
+  src/win/corners.cpp)
+
+target_include_directories(pickcapture-probe PRIVATE "${CMAKE_SOURCE_DIR}/src")
+target_compile_definitions(pickcapture-probe PRIVATE
+  WIN32_LEAN_AND_MEAN NOMINMAX UNICODE _UNICODE _CRT_SECURE_NO_WARNINGS)
+target_link_libraries(pickcapture-probe PRIVATE dwmapi user32 gdi32 shcore)
+
+if(MSVC)
+  target_compile_options(pickcapture-probe PRIVATE /W4 /permissive- /utf-8)
+endif()
