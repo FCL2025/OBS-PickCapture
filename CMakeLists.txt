@@ -101,10 +101,13 @@ configure_file(src/plugin-support.hpp.in "${CMAKE_BINARY_DIR}/generated/plugin-s
 # ---------------------------------------------------------------------------
 # 建置後自動部署到使用者的 OBS 外掛目錄（方便開發，可用 -DDEPLOY_TO_OBS=OFF 關閉）
 # ---------------------------------------------------------------------------
-option(DEPLOY_TO_OBS "建置後複製到使用者 AppData 下的 OBS 外掛目錄" ON)
+option(DEPLOY_TO_OBS "建置後複製到 OBS 的使用者外掛目錄" ON)
 
 if(DEPLOY_TO_OBS)
-  set(_deploy_root "$ENV{APPDATA}/obs-studio/plugins/${PROJECT_NAME}")
+  # OBS 32 在 Windows 是用 GetProgramDataPath()（%PROGRAMDATA%）掃描使用者外掛，
+  # 不是舊版的 %APPDATA%。見 obs-studio frontend/widgets/OBSBasic.cpp 的
+  # AddExtraModulePaths()。放錯地方 OBS 會完全不理你，log 裡也不會有任何訊息。
+  set(_deploy_root "$ENV{PROGRAMDATA}/obs-studio/plugins/${PROJECT_NAME}")
   add_custom_command(TARGET ${PROJECT_NAME} POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E make_directory "${_deploy_root}/bin/64bit"
     COMMAND ${CMAKE_COMMAND} -E copy_if_different "$<TARGET_FILE:${PROJECT_NAME}>" "${_deploy_root}/bin/64bit/"

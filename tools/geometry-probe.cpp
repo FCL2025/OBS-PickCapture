@@ -45,6 +45,58 @@ BOOL CALLBACK find_by_title(HWND hwnd, LPARAM param)
 	return FALSE;
 }
 
+std::string to_utf8(const wchar_t *text)
+{
+	if (!text || !*text)
+		return {};
+	const int needed = WideCharToMultiByte(CP_UTF8, 0, text, -1, nullptr, 0, nullptr, nullptr);
+	if (needed <= 1)
+		return {};
+	std::string out(static_cast<size_t>(needed - 1), '\0');
+	WideCharToMultiByte(CP_UTF8, 0, text, -1, out.data(), needed, nullptr, nullptr);
+	return out;
+}
+
+/* 對照 libobs window-helpers.c 的 encode_dstr：先 '#'，再 ':' */
+std::string encode(const std::string &text)
+{
+	std::string out;
+	for (char c : text) {
+		if (c == '#')
+			out += "#22";
+		else if (c == ':')
+			out += "#3A";
+		else
+			out += c;
+	}
+	return out;
+}
+
+/* OBS 的視窗設定字串：title:class:exe */
+std::string obs_window_setting(HWND hwnd)
+{
+	wchar_t title[512] = {};
+	GetWindowTextW(hwnd, title, 512);
+
+	wchar_t cls[256] = {};
+	GetClassNameW(hwnd, cls, 256);
+
+	std::wstring exe;
+	DWORD pid = 0;
+	GetWindowThreadProcessId(hwnd, &pid);
+	if (HANDLE process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid)) {
+		wchar_t path[MAX_PATH] = {};
+		DWORD size = MAX_PATH;
+		if (QueryFullProcessImageNameW(process, 0, path, &size)) {
+			const wchar_t *slash = wcsrchr(path, L'\\');
+			exe = slash ? slash + 1 : path;
+		}
+		CloseHandle(process);
+	}
+
+	return encode(to_utf8(title)) + ":" + encode(to_utf8(cls)) + ":" + encode(to_utf8(exe.c_str()));
+}
+
 void print_window(HWND hwnd)
 {
 	wchar_t title[512] = {};
@@ -61,6 +113,7 @@ void print_window(HWND hwnd)
 	const pc::Rect raw_rect = pc::Rect::from_win(raw);
 
 	printf("  標題      : %ls\n", title);
+	printf("  OBS 設定字串: %s\n", obs_window_setting(hwnd).c_str());
 	printf("  DWM 外框  : %d,%d %dx%d\n", frame.x, frame.y, frame.cx, frame.cy);
 	printf("  GetWindowRect: %d,%d %dx%d\n", raw_rect.x, raw_rect.y, raw_rect.cx, raw_rect.cy);
 	printf("  兩者差距  : 左%d 上%d 右%d 下%d  <- 這就是不可見的調整邊框\n", frame.x - raw_rect.x,

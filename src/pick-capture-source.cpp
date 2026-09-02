@@ -131,6 +131,7 @@ struct PickCapture {
 	gs_texrender_t *texrender = nullptr;
 	gs_color_format texrender_format = GS_RGBA;
 	bool have_frame = false;
+	bool logged_first_frame = false;
 	uint32_t last_width = 0;
 	uint32_t last_height = 0;
 
@@ -673,6 +674,14 @@ void pc_render(void *data, gs_effect_t *)
 		ctx->have_frame = true;
 		ctx->last_width = cx;
 		ctx->last_height = cy;
+
+		/* 第一幀成功時記一次，方便排查「畫面全黑」到底卡在哪一段 */
+		if (!ctx->logged_first_frame) {
+			ctx->logged_first_frame = true;
+			PC_INFO("首幀完成：區域 %d,%d %ux%u（螢幕內偏移 %.0f,%.0f）圓角 %.1f/%.1f/%.1f/%.1f",
+				ctx->target.x, ctx->target.y, cx, cy, rx, ry, ctx->radii.tl, ctx->radii.tr,
+				ctx->radii.br, ctx->radii.bl);
+		}
 	}
 
 	gs_texture_t *texture = gs_texrender_get_texture(ctx->texrender);

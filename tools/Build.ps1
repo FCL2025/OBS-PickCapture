@@ -78,5 +78,5 @@ if ($LASTEXITCODE -ne 0) { throw "建置失敗" }
 Write-Host ""
 Write-Host "建置完成： $buildPath\$Config\obs-pickcapture.dll" -ForegroundColor Green
 if (-not $NoDeploy) {
-    Write-Host "已部署到： $env:APPDATA\obs-studio\plugins\obs-pickcapture" -ForegroundColor Green
+    Write-Host "已部署到： $env:PROGRAMDATA\obs-studio\plugins\obs-pickcapture" -ForegroundColor Green
 }
