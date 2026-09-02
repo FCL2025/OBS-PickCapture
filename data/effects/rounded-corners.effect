@@ -1,0 +1,111 @@
+/* obs-pickcapture —— 圓角遮罩
+ *
+ * 把已經裁切好的區域紋理畫出來，並依四個角各自的半徑把角落削成透明，
+ * 讓輸出跟 Windows 11 的圓角視窗形狀一致。
+ *
+ * 半徑由 C++ 端依視窗樣式與 DPI 推導，並且只有「真的貼齊視窗外框」的角
+ * 才會拿到非零半徑（見 win/corners.cpp 的 radii_for_region）。
+ *
+ * 注意：OBS 的來源輸出是「直通 alpha」（合成時用 SRCALPHA / INVSRCALPHA），
+ * 所以這裡只乘 .a，不可以預乘 rgb —— 預乘會在邊緣產生一圈暗邊。
+ */
+
+uniform float4x4 ViewProj;
+uniform texture2d image;
+
+/* 區域的寬高（實體像素）。SDF 在像素空間計算，才能做到跟解析度無關的 1px 抗鋸齒。 */
+uniform float2 size;
+
+/* 四個角的半徑（實體像素），順序固定為 左上 / 右上 / 右下 / 左下 */
+uniform float4 radii;
+
+/* 抗鋸齒的過渡寬度（像素）。1.0 大約就是一個像素的柔邊。 */
+uniform float aa;
+
+sampler_state def_sampler {
+	Filter   = Linear;
+	AddressU = Clamp;
+	AddressV = Clamp;
+};
+
+struct VertInOut {
+	float4 pos : POSITION;
+	float2 uv  : TEXCOORD0;
+};
+
+VertInOut VSDefault(VertInOut vert_in)
+{
+	VertInOut vert_out;
+	vert_out.pos = mul(float4(vert_in.pos.xyz, 1.0), ViewProj);
+	vert_out.uv  = vert_in.uv;
+	return vert_out;
+}
+
+/* 這裡自己實作 sRGB 轉換而不 #include "color.effect"，
+ * 是為了不依賴 libobs 的 data 目錄相對路徑解析。 */
+float3 srgb_nonlinear_to_linear(float3 v)
+{
+	return (v <= 0.04045) ? (v / 12.92) : pow(abs((v + 0.055) / 1.055), 2.4);
+}
+
+/* 圓角矩形的 signed distance field：
+ * p 是相對中心的座標，b 是半寬高，r 是這一象限的圓角半徑。
+ * 回傳負值代表在形狀內部，正值代表在外面，0 剛好在邊界上。 */
+float sd_round_box(float2 p, float2 b, float r)
+{
+	float2 q = abs(p) - b + r;
+	return min(max(q.x, q.y), 0.0) + length(max(q, 0.0)) - r;
+}
+
+float corner_alpha(float2 uv)
+{
+	float2 half_size = size * 0.5;
+	float2 p = uv * size - half_size;
+
+	/* 依所在象限挑對應的角半徑 */
+	float r = (p.x < 0.0) ? ((p.y < 0.0) ? radii.x : radii.w)
+	                      : ((p.y < 0.0) ? radii.y : radii.z);
+
+	/* 半徑不能超過短邊的一半，否則 SDF 會塌陷 */
+	r = min(r, min(half_size.x, half_size.y));
+	if (r <= 0.0)
+		return 1.0;
+
+	float d = sd_round_box(p, half_size, r);
+
+	/* d = 0 落在邊界正中間，所以用 0.5 當中點做平滑過渡 */
+	return saturate(0.5 - d / max(aa, 0.0001));
+}
+
+float4 PSDraw(VertInOut vert_in) : TARGET
+{
+	float4 rgba = image.Sample(def_sampler, vert_in.uv);
+	rgba.a *= corner_alpha(vert_in.uv);
+	return rgba;
+}
+
+float4 PSDrawSrgbDecompress(VertInOut vert_in) : TARGET
+{
+	float4 rgba = image.Sample(def_sampler, vert_in.uv);
+	rgba.rgb = srgb_nonlinear_to_linear(rgba.rgb);
+	rgba.a *= corner_alpha(vert_in.uv);
+	return rgba;
+}
+
+technique Draw
+{
+	pass
+	{
+		vertex_shader = VSDefault(vert_in);
+		pixel_shader  = PSDraw(vert_in);
+	}
+}
+
+technique DrawSrgbDecompress
+{
+	pass
+	{
+		vertex_shader = VSDefault(vert_in);
+		pixel_shader  = PSDrawSrgbDecompress(vert_in);
+	}
+}
