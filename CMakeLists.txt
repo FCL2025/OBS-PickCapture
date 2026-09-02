@@ -132,3 +132,28 @@ target_link_libraries(pickcapture-probe PRIVATE dwmapi user32 gdi32 shcore)
 if(MSVC)
   target_compile_options(pickcapture-probe PRIVATE /W4 /permissive- /utf-8)
 endif()
+
+# ---------------------------------------------------------------------------
+# 選取覆蓋層的煙霧測試（不屬於外掛）
+#   cmake --build build --config RelWithDebInfo --target picker-probe
+#   build\RelWithDebInfo\picker-probe.exe --auto
+# ---------------------------------------------------------------------------
+add_executable(picker-probe EXCLUDE_FROM_ALL
+  tools/picker-probe.cpp
+  src/picker/picker.cpp
+  src/picker/picker-paint.cpp
+  src/win/geometry.cpp
+  src/win/corners.cpp
+  src/win/window-list.cpp)
+
+target_include_directories(picker-probe PRIVATE
+  "${CMAKE_SOURCE_DIR}/src"
+  "${CMAKE_BINARY_DIR}/generated")
+target_compile_definitions(picker-probe PRIVATE
+  WIN32_LEAN_AND_MEAN NOMINMAX UNICODE _UNICODE _CRT_SECURE_NO_WARNINGS)
+target_link_libraries(picker-probe PRIVATE
+  libobs dwmapi user32 gdi32 msimg32 gdiplus shcore shlwapi)
+
+if(MSVC)
+  target_compile_options(picker-probe PRIVATE /W4 /permissive- /utf-8 /external:W0)
+endif()

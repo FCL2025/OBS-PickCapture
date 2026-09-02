@@ -148,6 +148,20 @@ cmake --build build --config RelWithDebInfo --target pickcapture-probe
 指定視窗的 DWM 外框 vs `GetWindowRect` 的差距、DPI、推導出的圓角半徑，
 以及 OBS 格式的視窗設定字串。
 
+另一支 `picker-probe` 可以把選取覆蓋層**單獨跑起來**（不需要 OBS），
+用合成輸入自動驗證回傳值 —— 覆蓋層是唯一無法靠 OBS log 驗證的部分：
+
+```powershell
+cmake --build build --config RelWithDebInfo --target picker-probe
+$env:PATH = "C:\Program Files\obs-studio\bin\64bit;$env:PATH"   # 需要載入 obs.dll
+
+.\build\RelWithDebInfo\picker-probe.exe                    # 手動操作
+.\build\RelWithDebInfo\picker-probe.exe --auto             # 自動拉框，比對回傳的矩形
+.\build\RelWithDebInfo\picker-probe.exe --auto-window 記事本 # 自動單擊視窗，比對外框與視窗字串
+```
+
+內建 12 秒看門狗，不論發生什麼事都不會把全螢幕覆蓋層卡在畫面上。
+
 外掛本身也會在 OBS log 記下第一幀的實際裁切結果：
 
 ```
