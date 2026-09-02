@@ -1,0 +1,11 @@
+/* libobs 的 obsconfig.h 是 obs-studio 建置時產生的。
+ * 外掛只需要它存在並定義下列巨集，obs-config.h 才能編譯。
+ * 這些值不影響外掛行為（OBS_INSTALL_DATA_PATH 我們不會用到）。 */
+#pragma once
+
+#define OBS_DATA_PATH "data"
+#define OBS_PLUGIN_PATH "obs-plugins/64bit"
+#define OBS_PLUGIN_DESTINATION "obs-plugins/64bit"
+
+#define OBS_RELEASE_CANDIDATE 0
+#define OBS_BETA 0

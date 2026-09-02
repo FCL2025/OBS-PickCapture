@@ -1,0 +1,5 @@
+/* 由 CMake 產生，請勿直接編輯（來源：src/plugin-support.hpp.in） */
+#pragma once
+
+#define PLUGIN_NAME    "@CMAKE_PROJECT_NAME@"
+#define PLUGIN_VERSION "@CMAKE_PROJECT_VERSION@"
