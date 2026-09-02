@@ -51,6 +51,7 @@ add_library(${PROJECT_NAME} MODULE)
 
 target_sources(${PROJECT_NAME} PRIVATE
   src/plugin-main.cpp
+  src/plugin-support.cpp
   src/plugin-support.hpp
   src/pick-capture-source.cpp
   src/pick-capture-source.hpp
@@ -140,6 +141,7 @@ endif()
 # ---------------------------------------------------------------------------
 add_executable(picker-probe EXCLUDE_FROM_ALL
   tools/picker-probe.cpp
+  src/plugin-support.cpp
   src/picker/picker.cpp
   src/picker/picker-paint.cpp
   src/win/geometry.cpp

@@ -137,6 +137,24 @@ display capture**, so you don't pay for it multiple times.
 
 ---
 
+## Language
+
+Both the interface text **and the log messages** follow OBS's
+**Settings → General → Language** setting. Currently shipped:
+
+| Locale file | Language |
+|---|---|
+| `en-US.ini` | English (also the fallback) |
+| `zh-TW.ini` | Traditional Chinese |
+| `zh-CN.ini` | Simplified Chinese |
+
+Any other language falls back to English. All three files have identical key sets;
+`tools\Check-Locale.ps1` verifies that before every build, and also checks that the
+`%s` / `%d` placeholders in log format strings weren't altered by a translation
+(which would read the wrong arguments at runtime).
+
+---
+
 ## Installation
 
 Build from source for now (see below). The build script deploys to:
@@ -183,6 +201,7 @@ Other useful commands:
 .\tools\Build.ps1 -Config Debug -NoDeploy      # build without deploying
 .\tools\Build.ps1 -Clean                        # wipe the build directory and start over
 .\tools\Check-Syntax.ps1 src\win\geometry.cpp   # single-file compile check (leaves build/ alone)
+.\tools\Check-Locale.ps1                        # verify locale keys and placeholders
 ```
 
 ### Version matching
@@ -209,12 +228,10 @@ older versions used.
 
 **Blank or black picture**
 
-Look for this line in the log; it tells you the crop that was actually computed.
-(The plugin's log messages are in Traditional Chinese — `首幀完成` means "first frame done",
-`區域` is the region, `螢幕內偏移` the offset within the display, `圓角` the corner radii.)
+Look for this line in the log; it tells you the crop that was actually computed:
 
 ```
-[obs-pickcapture] 首幀完成：區域 213,208 1417x923（螢幕內偏移 213,208）圓角 8.0/8.0/8.0/8.0
+[obs-pickcapture] first frame: region 213,208 1417x923 (offset 213,208 within the display) corners 8.0/8.0/8.0/8.0
 ```
 
 - Line missing entirely → the area is invalid (zero width/height); pick again

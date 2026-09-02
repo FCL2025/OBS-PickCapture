@@ -217,7 +217,7 @@ bool attach_child(PickCapture *ctx, const pc::MonitorCaptureKey &key, const pc::
 		return false;
 
 	if (!obs_source_add_active_child(ctx->source, child)) {
-		PC_ERROR("obs_source_add_active_child 失敗（遞迴參考？）");
+		PC_ERROR("%s", LT_("PickCapture.Log.AddChildFailed"));
 		pc::monitor_pool_release(child);
 		return false;
 	}
@@ -290,11 +290,12 @@ void *pc_create(obs_data_t *settings, obs_source_t *source)
 		char *errors = nullptr;
 		ctx->effect = gs_effect_create_from_file(effect_path, &errors);
 		if (!ctx->effect)
-			PC_ERROR("無法載入 rounded-corners.effect：%s", errors ? errors : "(無錯誤訊息)");
+			PC_ERROR(LT_("PickCapture.Log.EffectLoadFailed"),
+				 errors ? errors : LT_("PickCapture.Log.NoErrorMessage"));
 		bfree(errors);
 		bfree(effect_path);
 	} else {
-		PC_ERROR("找不到 effects/rounded-corners.effect，圓角功能將無法使用");
+		PC_ERROR("%s", LT_("PickCapture.Log.EffectMissing"));
 	}
 
 	if (ctx->effect) {
@@ -678,7 +679,7 @@ void pc_render(void *data, gs_effect_t *)
 		/* 第一幀成功時記一次，方便排查「畫面全黑」到底卡在哪一段 */
 		if (!ctx->logged_first_frame) {
 			ctx->logged_first_frame = true;
-			PC_INFO("首幀完成：區域 %d,%d %ux%u（螢幕內偏移 %.0f,%.0f）圓角 %.1f/%.1f/%.1f/%.1f",
+			PC_INFO(LT_("PickCapture.Log.FirstFrame"),
 				ctx->target.x, ctx->target.y, cx, cy, rx, ry, ctx->radii.tl, ctx->radii.tr,
 				ctx->radii.br, ctx->radii.bl);
 		}

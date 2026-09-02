@@ -62,6 +62,16 @@ if (-not (Test-Path $obsHeaders)) {
     } finally { Pop-Location }
 }
 
+# 語系檔的佔位符若與英文版不符，log 的格式字串在執行期就會讀錯參數，
+# 所以在建置前先擋下來。
+& (Join-Path $PSScriptRoot 'Check-Locale.ps1')
+if ($LASTEXITCODE -ne 0) { throw "語系檔檢查未通過" }
+
+# OBS 執行中時會鎖住已載入的 DLL，複製會失敗且錯誤訊息很難懂。
+if (-not $NoDeploy -and (Get-Process obs64 -ErrorAction SilentlyContinue)) {
+    throw "OBS Studio 正在執行，無法覆蓋已載入的外掛 DLL。請先關閉 OBS，或加上 -NoDeploy 只建置不部署。"
+}
+
 if ($Clean -and (Test-Path $buildPath)) {
     Write-Host "清除 $buildPath" -ForegroundColor Yellow
     Remove-Item -Recurse -Force $buildPath

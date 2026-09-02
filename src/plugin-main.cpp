@@ -14,17 +14,23 @@ MODULE_EXPORT const char *obs_module_description(void)
 
 bool obs_module_load(void)
 {
-	PC_INFO("loading v%s (built against libobs %d.%d.%d, running on OBS %s)", PLUGIN_VERSION,
-		LIBOBS_API_MAJOR_VER, LIBOBS_API_MINOR_VER, LIBOBS_API_PATCH_VER, obs_get_version_string());
+	/* OBS 在載入模組時就已經呼叫過 obs_module_set_locale()，
+	 * 所以這裡的語系字串已經可以用了。 */
+	pc::preload_log_strings();
+
+	PC_INFO(LT_("PickCapture.Log.Loading"), PLUGIN_VERSION, LIBOBS_API_MAJOR_VER, LIBOBS_API_MINOR_VER,
+		LIBOBS_API_PATCH_VER, obs_get_version_string());
 
 	pc::register_pick_capture_source();
 
-	PC_INFO("loaded");
+	PC_INFO("%s", LT_("PickCapture.Log.Loaded"));
 	return true;
 }
 
 void obs_module_unload(void)
 {
 	pc::monitor_pool_shutdown();
-	PC_INFO("unloaded");
+
+	/* 這時候模組語系已經被 OBS 釋放掉了，靠的是 preload_log_strings() 的快取。 */
+	PC_INFO("%s", LT_("PickCapture.Log.Unloaded"));
 }

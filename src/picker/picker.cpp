@@ -712,7 +712,7 @@ bool ensure_window_class()
 	if (!RegisterClassExW(&wc)) {
 		const DWORD error = GetLastError();
 		if (error != ERROR_CLASS_ALREADY_EXISTS) {
-			PC_ERROR("註冊覆蓋層視窗類別失敗 (GetLastError=%lu)", error);
+			PC_ERROR(LT_("PickCapture.Log.ClassFailed"), error);
 			return false;
 		}
 	}
@@ -733,7 +733,7 @@ PickResult run_overlay(const PickOptions &options)
 	session.view.hint = session.hint_idle;
 
 	if (!session.bounds.valid()) {
-		PC_ERROR("取不到虛擬桌面大小");
+		PC_ERROR("%s", LT_("PickCapture.Log.NoVirtualScreen"));
 		return PickResult{};
 	}
 
@@ -757,7 +757,7 @@ PickResult run_overlay(const PickOptions &options)
 				       nullptr, nullptr, this_module(), &session);
 
 	if (!session.hwnd) {
-		PC_ERROR("建立覆蓋層視窗失敗 (GetLastError=%lu)", GetLastError());
+		PC_ERROR(LT_("PickCapture.Log.WindowFailed"), GetLastError());
 		session.hider.restore();
 		picker_paint_shutdown();
 		return PickResult{};
@@ -802,7 +802,7 @@ PickResult run_picker(const PickOptions &options)
 {
 	bool expected = false;
 	if (!g_running.compare_exchange_strong(expected, true)) {
-		PC_WARN("選取覆蓋層已經開著了");
+		PC_WARN("%s", LT_("PickCapture.Log.PickerBusy"));
 		return PickResult{};
 	}
 
@@ -836,7 +836,7 @@ PickResult run_picker(const PickOptions &options)
 		}
 
 		/* WAIT_FAILED 之類：別卡死，直接退出等待 */
-		PC_ERROR("等待選取覆蓋層時發生錯誤 (%lu)", GetLastError());
+		PC_ERROR(LT_("PickCapture.Log.WaitFailed"), GetLastError());
 		break;
 	}
 

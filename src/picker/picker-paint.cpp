@@ -150,7 +150,7 @@ bool picker_paint_startup()
 	Gdiplus::GdiplusStartupInput input;
 	const Gdiplus::Status status = Gdiplus::GdiplusStartup(&g_gdiplus_token, &input, nullptr);
 	if (status != Gdiplus::Ok) {
-		PC_ERROR("GDI+ 初始化失敗 (status=%d)", static_cast<int>(status));
+		PC_ERROR(LT_("PickCapture.Log.GdiplusFailed"), static_cast<int>(status));
 		g_gdiplus_token = 0;
 		return false;
 	}
@@ -267,7 +267,7 @@ bool PickerCanvas::init(const Rect &virtual_rect)
 		return false;
 
 	if (!capture_screen()) {
-		PC_ERROR("擷取桌面畫面失敗");
+		PC_ERROR("%s", LT_("PickCapture.Log.ScreenshotFailed"));
 		return false;
 	}
 

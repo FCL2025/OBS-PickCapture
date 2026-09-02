@@ -84,11 +84,11 @@ obs_source_t *monitor_pool_acquire(const MonitorCaptureKey &key)
 	obs_data_release(settings);
 
 	if (!source) {
-		PC_ERROR("無法建立 monitor_capture 子來源：%s", key.describe().c_str());
+		PC_ERROR(LT_("PickCapture.Log.PoolCreateFailed"), key.describe().c_str());
 		return nullptr;
 	}
 
-	PC_INFO("建立共用顯示器擷取 %s：%s", name, key.describe().c_str());
+	PC_INFO(LT_("PickCapture.Log.PoolCreated"), name, key.describe().c_str());
 
 	PoolEntry entry;
 	entry.key = key;
@@ -116,7 +116,7 @@ void monitor_pool_release(obs_source_t *source)
 			if (--g_pool[i].refcount > 0)
 				return;
 
-			PC_INFO("釋放共用顯示器擷取：%s", g_pool[i].key.describe().c_str());
+			PC_INFO(LT_("PickCapture.Log.PoolReleased"), g_pool[i].key.describe().c_str());
 			to_release = g_pool[i].source;
 			g_pool.erase(g_pool.begin() + static_cast<ptrdiff_t>(i));
 			break;
@@ -136,7 +136,7 @@ void monitor_pool_shutdown()
 		std::lock_guard<std::mutex> lock(g_pool_mutex);
 		for (const PoolEntry &entry : g_pool) {
 			if (entry.refcount > 0)
-				PC_WARN("模組卸載時仍有 %d 個參考指向 %s", entry.refcount,
+				PC_WARN(LT_("PickCapture.Log.PoolLeaked"), entry.refcount,
 					entry.key.describe().c_str());
 			leftovers.push_back(entry.source);
 		}
@@ -155,7 +155,7 @@ std::vector<std::pair<std::string, std::string>> obs_monitor_id_list()
 	 * 暫時建立一個 monitor_capture、讀完屬性就丟掉。 */
 	obs_source_t *probe = obs_source_create_private("monitor_capture", "pickcapture-monitor-probe", nullptr);
 	if (!probe) {
-		PC_WARN("無法建立 monitor_capture 探針，改用自行推導的 monitor_id");
+		PC_WARN("%s", LT_("PickCapture.Log.ProbeFailed"));
 		return list;
 	}
 

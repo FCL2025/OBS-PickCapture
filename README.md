@@ -129,6 +129,23 @@ OBS 會先把自己藏起來，整個桌面**凍結成一張截圖**並變暗，
 
 ---
 
+## 語言
+
+外掛的介面文字**與記錄檔訊息**都會跟著 OBS 的 **設定 → 一般 → 語言** 自動切換，
+目前提供：
+
+| 語系檔 | 語言 |
+|---|---|
+| `en-US.ini` | English（同時是後備語言） |
+| `zh-TW.ini` | 繁體中文 |
+| `zh-CN.ini` | 简体中文 |
+
+選其他語言時會自動退回英文。三個檔案的鍵完全一致，`tools\Check-Locale.ps1`
+會在每次建置前驗證這一點，並且檢查 log 格式字串的 `%s` / `%d` 佔位符沒有被翻譯改動
+（改動了會在執行期讀錯參數）。
+
+---
+
 ## 安裝
 
 目前只提供從原始碼建置（見下方）。建置腳本會自動部署到：
@@ -171,6 +188,7 @@ cd OBS-PickCapture
 .\tools\Build.ps1 -Config Debug -NoDeploy      # 只建置不部署
 .\tools\Build.ps1 -Clean                        # 清掉 build 目錄重來
 .\tools\Check-Syntax.ps1 src\win\geometry.cpp   # 單檔編譯檢查（不動 build 目錄）
+.\tools\Check-Locale.ps1                        # 檢查語系檔的鍵與佔位符是否一致
 ```
 
 ### 版本對應
