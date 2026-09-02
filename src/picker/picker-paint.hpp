@@ -3,16 +3,24 @@
 #include <windows.h>
 
 #include <string>
-#include <vector>
 
 #include "win/corners.hpp"
 #include "win/geometry.hpp"
 
 namespace pc {
 
-/* 覆蓋層目前的互動狀態，picker.cpp 維護、picker-paint.cpp 只讀。 */
+/* 把手的邊長（實體像素）。繪製與命中測試共用同一組座標，
+ * 免得看到的位置跟摸得到的位置對不上。 */
+constexpr int32_t kHandleSize = 9;
+
+/* 把手索引：0=左上 1=上 2=右上 3=右 4=右下 5=下 6=左下 7=左 */
+constexpr int kHandleCount = 8;
+
+Rect handle_rect(const Rect &selection, int index);
+
+/* 覆蓋層目前的互動狀態。picker.cpp 維護，picker-paint.cpp 只讀。 */
 struct PickerViewState {
-	/* 目前的選取矩形（桌面座標）。無效＝尚未選取。 */
+	/* 目前的選取矩形（桌面座標） */
 	Rect selection;
 	bool has_selection = false;
 
@@ -24,44 +32,65 @@ struct PickerViewState {
 	HWND hover_window = nullptr;
 	Rect hover_frame;
 	CornerRadii hover_radii;
-	std::wstring hover_label; /* 例如 "記事本 — 1280x800" */
+	std::wstring hover_label;
 
-	/* 是否正在拖曳（拖曳中不顯示把手） */
+	/* 拖曳中不畫把手 */
 	bool dragging = false;
 
-	/* 目前是否處於「視窗子區域」模式（按住 Ctrl） */
+	/* 按住 Ctrl 的「視窗子區域」模式 */
 	bool subrect_mode = false;
 
-	/* 放大鏡開關 */
 	bool magnifier = true;
+
+	/* HUD 下方的操作提示 */
+	std::wstring hint;
 };
 
-/* 每個螢幕一份的繪製資源。 */
+/* 覆蓋層的繪圖資源，涵蓋整個虛擬桌面。
+ *
+ * 效能上的關鍵：變暗後的底圖只做一次，之後每次重繪都只是
+ * 兩個 BitBlt 加上少量圖形，即使 4K 多螢幕也不會卡。 */
 class PickerCanvas {
 public:
 	PickerCanvas() = default;
 	~PickerCanvas();
+
 	PickerCanvas(const PickerCanvas &) = delete;
 	PickerCanvas &operator=(const PickerCanvas &) = delete;
 
-	/* screenshot_dc 是整個虛擬桌面的凍結截圖，由呼叫端共用。
-	 * bounds 是本螢幕在桌面座標中的矩形。 */
-	bool init(HDC screenshot_dc, const Rect &bounds);
+	bool init(const Rect &virtual_rect);
 
-	/* 把整個覆蓋層畫進 target（通常是 WM_PAINT 的 HDC）。
-	 * 內部使用離螢幕緩衝避免閃爍。 */
+	/* 重新抓一次桌面（顯示/隱藏 OBS 之後用） */
+	bool recapture();
+
 	void paint(HDC target, const PickerViewState &state);
 
+	void release();
+
 private:
+	bool capture_screen();
+	bool build_dimmed();
+
 	Rect bounds_;
-	HDC screenshot_dc_ = nullptr; /* 借用，不擁有 */
-	HDC back_dc_ = nullptr;
+
+	HDC screen_dc_ = nullptr; /* 原始截圖 */
+	HBITMAP screen_bmp_ = nullptr;
+	HBITMAP screen_old_ = nullptr;
+
+	HDC dim_dc_ = nullptr; /* 已經變暗的底圖 */
+	HBITMAP dim_bmp_ = nullptr;
+	HBITMAP dim_old_ = nullptr;
+
+	HDC back_dc_ = nullptr; /* 雙緩衝 */
 	HBITMAP back_bmp_ = nullptr;
 	HBITMAP back_old_ = nullptr;
 };
 
-/* GDI+ 的初始化/關閉，整個覆蓋層生命週期各呼叫一次。 */
+/* GDI+ 的初始化/關閉，整個覆蓋層生命週期各呼叫一次 */
 bool picker_paint_startup();
 void picker_paint_shutdown();
+
+/* 語系字串是 UTF-8，GDI+ 要 UTF-16 */
+std::wstring picker_label_for(const char *utf8);
 
 } // namespace pc
