@@ -1,0 +1,34 @@
+# 參考資料（外部專案原始碼），不納入版控
+docs/*
+!docs/PLAN.md
+
+# 建置產物
+build/
+out/
+third_party/
+*.obj
+*.pdb
+*.ilk
+*.exp
+*.lib
+*.dll
+*.def
+
+# CMake
+CMakeCache.txt
+CMakeFiles/
+CMakeUserPresets.json
+cmake_install.cmake
+install_manifest.txt
+
+# Visual Studio
+.vs/
+*.user
+*.suo
+*.vcxproj.filters
+
+# 編輯器 / 系統
+.vscode/
+.idea/
+Thumbs.db
+desktop.ini
