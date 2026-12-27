@@ -31,10 +31,15 @@ OBS hides itself, the whole desktop **freezes into a screenshot** and dims, and 
 | What you want | How |
 |---|---|
 | **A fixed screen region** | Just drag a box |
-| **A whole window (that follows it)** | Hover the window — it highlights, rounded corners and all — then **single-click** |
+| **A whole window (that follows it)** | Hover the window — it highlights, rounded corners and all — then **single-click**, and you're done |
 | **Part of a window (also follows)** | Hover the window, hold **`Ctrl`**, and drag |
 
-Eight handles appear afterwards for fine-tuning. Press **`Enter`** to confirm, **`Esc`** to cancel.
+Areas you drag get eight handles for fine-tuning; press **`Enter`** to confirm. **`Esc`** cancels at any time.
+To select a window and adjust it before confirming, use **`Ctrl`+click**.
+
+> **Even quicker**: to just switch windows you don't need the properties dialog. Select the source, and the
+> toolbar below the preview (next to "Properties" and "Filters") has a **window dropdown**, just like the
+> built-in Window Capture. If you don't see that toolbar, enable **View → Source Toolbar**.
 
 ### 3. Done
 
@@ -69,7 +74,8 @@ To record "an application **plus the menus it pops up**", neither built-in captu
 | Action | Result |
 |---|---|
 | Drag | Draw a fixed region |
-| Click a window | Select the whole window (it will be followed) |
+| Click a window | Select the whole window and finish, no `Enter` needed (it will be followed) |
+| `Ctrl` + click a window | Select the whole window but stay open so you can adjust the handles |
 | `Ctrl` + drag inside a window | A sub-area of that window (also followed) |
 | Drag the eight handles | Fine-tune. **A window selection you edit automatically becomes a "sub-area" and keeps following that window** |
 | Drag inside the selection | Move the whole box |
@@ -100,7 +106,7 @@ this is the part that fixes "I can never line it up precisely".
 actually being captured underneath is the whole display.
 
 **Game picture only, no title bar**
-→ Click the window to select it, then drag the top handle down; or type a pixel count into
+→ `Ctrl`+click the window to select it, then drag the top handle down; or type a pixel count into
 "Inset top" in the properties.
 
 **Include the window's drop shadow**
@@ -181,15 +187,15 @@ You can also build from source (see below) — the build script deploys to the s
 > `%APPDATA%`. Put it in the wrong place and OBS ignores it completely — not even a line
 > in the log.
 
-Requirements: Windows 10 1607+ (rounded corners need Windows 11), OBS Studio 32.x.
+Requirements: Windows 10 1607+ (rounded corners need Windows 11), OBS Studio 32.2 or later (including 33.x).
 
 ---
 
 ## Building
 
 You need Visual Studio 2022 or newer (with the C++ tools and CMake), git, and an
-**installed copy of OBS Studio**. The plugin only depends on libobs — **no Qt, and no need
-to build obs-studio yourself**.
+**installed copy of OBS Studio**. **You don't need to install Qt or build obs-studio
+yourself** — the script downloads the development files it needs (Qt is about 1 GB).
 
 ```powershell
 git clone https://github.com/FCL2025/OBS-PickCapture
@@ -199,12 +205,15 @@ cd OBS-PickCapture
 
 `Build.ps1` handles the prerequisites automatically:
 
-1. **`tools\Make-ObsLib.ps1`** — reads the export table of the installed `obs.dll` with
-   `dumpbin` (~1800 symbols), writes a `.def`, and produces an import library with `lib.exe`.
+1. **`tools\Make-ObsLib.ps1`** — reads the export tables of the installed `obs.dll` and
+   `obs-frontend-api.dll` with `dumpbin`, writes a `.def`, and produces an import library with `lib.exe`.
    The OBS installer ships no SDK, so this is the fastest way to get one.
-2. Sparse-checks out just `libobs/` from the matching obs-studio tag for headers (without
+2. Sparse-checks out just `libobs/` and `frontend/api/` from the matching obs-studio tag for headers (without
    building it)
-3. cmake configure + build + deploy
+3. **`tools\Get-Qt.ps1`** — downloads the same Qt development package that OBS release was built
+   with and verifies its SHA256. Only the source toolbar dropdown uses it; at run time the
+   plugin uses the Qt that ships with OBS, so nothing extra is distributed
+4. cmake configure + build + deploy
 
 Other useful commands:
 
@@ -231,7 +240,7 @@ Check the DLL really is at `%PROGRAMDATA%\obs-studio\plugins\obs-pickcapture\bin
 Then check the OBS log (**Help → Log Files → View Current Log**) for this line:
 
 ```
-[obs-pickcapture] loading v0.1.0 (built against libobs 32.2.2, running on OBS 32.2.2)
+[obs-pickcapture] loading v0.2.0 (built against libobs 32.2.2, running on OBS 32.2.2)
 ```
 
 If it isn't there, the path is wrong — OBS 32 no longer scans the `%APPDATA%` location
@@ -316,6 +325,9 @@ free — no full-screen intermediate texture needed.
 
 ## Known limitations
 
+- **The source toolbar dropdown relies on the internal layout of the OBS main window** (OBS offers no
+  extension point there). If a future OBS changes it, the dropdown simply won't appear and one line is
+  logged; everything else keeps working.
 - A **window spanning two displays** is only captured from the primary one; the other half
   is empty.
 - **One frame of edge tearing when dragging a window quickly**: the crop rect is sampled in

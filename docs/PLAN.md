@@ -18,7 +18,8 @@ CMake 4.3.1（VS 內建，不在 PATH）、`libobs-winrt.dll` 存在、無 OBS S
 | 項目 | 決定 |
 |---|---|
 | 圓角 | 圓角外**去背成透明**（shader SDF 遮罩 + 抗鋸齒），另附「關閉／自動／自訂半徑」 |
-| 選取 UI | **純 Win32 + GDI/GDI+**，外掛完全不依賴 Qt |
+| 選取 UI | **純 Win32 + GDI/GDI+**，不用 Qt |
+| 來源工具列的視窗下拉選單 | 用 Qt（2026-12 新增）。OBS 依寫死的來源 id 決定工具列內容，只能自己把元件放進去，見 `src/ui/window-toolbar.cpp` |
 | 視窗縮放 | 輸出寬高**跟著視窗變**（永遠 1:1，不重取樣） |
 | 子區域 | **要做**：視窗內的相對子矩形，跟著視窗一起移動縮放 |
 
@@ -51,7 +52,7 @@ Win32 選取覆蓋層（獨立執行緒 + 自己的訊息迴圈）
 ## 檔案結構（全新建立於 `F:\OBS-PickCapture\`）
 
 ```
-CMakeLists.txt              最小化 OBS 外掛建置（不含 Qt）
+CMakeLists.txt              最小化 OBS 外掛建置
 cmake/obs-sdk.cmake         定位 libobs 標頭 + obs.lib
 tools/Make-ObsLib.ps1       從已安裝的 obs.dll 產生 obs.lib（快速本機路徑）
 tools/Deploy.ps1            複製 DLL + data 到 %APPDATA%\obs-studio\plugins
@@ -240,7 +241,7 @@ DWM 沒有「讀取圓角半徑」的 API（`DWMWA_WINDOW_CORNER_PREFERENCE` 只
 | 操作 | 行為 |
 |---|---|
 | 移動滑鼠 | 高亮游標下的 top-level 視窗（用 z 序列舉自行命中測試，排除覆蓋層本身），顯示標題與尺寸，並用該視窗推導的圓角預覽外框 |
-| 單擊視窗 | 回傳 `PICK_WINDOW`（整個視窗） |
+| 單擊視窗 | 回傳 `PICK_WINDOW`（整個視窗），直接結束；`Ctrl`+單擊則停下來等微調 |
 | 拖曳 | 回傳 `PICK_REGION`（自由矩形） |
 | 在高亮視窗內按住 `Ctrl` 拖曳 | 回傳 `PICK_WINDOW_SUBRECT`（相對座標） |
 | 拖完後的把手 | 調整四邊／四角 |
@@ -267,7 +268,7 @@ DWM 沒有「讀取圓角半徑」的 API（`DWMWA_WINDOW_CORNER_PREFERENCE` 只
 
 ## 建置設定
 
-外掛只依賴 **libobs**（不需 Qt、不需 obs-frontend-api），額外連結
+外掛依賴 **libobs**、**obs-frontend-api** 與 **Qt 6 Widgets**（後兩者只有來源工具列用到），額外連結
 `dwmapi.lib user32.lib gdi32.lib msimg32.lib gdiplus.lib shcore.lib`。
 
 **主要路徑（本機快速，約 2 分鐘）**
@@ -283,7 +284,7 @@ DWM 沒有「讀取圓角半徑」的 API（`DWMWA_WINDOW_CORNER_PREFERENCE` 只
 
 **備援路徑（可重現／CI）**：從官方 `obs-plugintemplate` 取 `buildspec.json` 與
 `.github/scripts/Build-Windows.ps1`，把 obs-studio 版本改成 32.2.2（deps 雜湊直接抄
-obs-studio 32.2.2 tag 的 `buildspec.json`），並關閉 Qt 相依。首次建置較久但完全可重現。
+obs-studio 32.2.2 tag 的 `buildspec.json`）。首次建置較久但完全可重現。
 `docs/scrab/.github/scripts/` 是同一套腳本的 OBS 28 版本，可作為結構參考。
 
 ---

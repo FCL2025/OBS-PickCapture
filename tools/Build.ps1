@@ -42,9 +42,9 @@ $cmake = Find-CMake
 Write-Host "cmake: $cmake"
 
 # OBS SDK 前置條件
-$obsLib = Join-Path $repoRoot 'third_party\obs-lib\obs.lib'
-if (-not (Test-Path $obsLib)) {
-    Write-Host "找不到 obs.lib，先產生…" -ForegroundColor Yellow
+$obsLibs = 'obs.lib', 'obs-frontend-api.lib' | ForEach-Object { Join-Path $repoRoot "third_party\obs-lib\$_" }
+if ($obsLibs | Where-Object { -not (Test-Path $_) }) {
+    Write-Host "找不到 OBS 匯入函式庫，先產生…" -ForegroundColor Yellow
     & (Join-Path $PSScriptRoot 'Make-ObsLib.ps1')
 }
 
@@ -57,10 +57,17 @@ if (-not (Test-Path $obsHeaders)) {
     & git clone --filter=blob:none --no-checkout --depth 1 --branch $version https://github.com/obsproject/obs-studio $src
     Push-Location $src
     try {
-        & git sparse-checkout set libobs
+        & git sparse-checkout set libobs frontend/api
         & git checkout
     } finally { Pop-Location }
 }
+
+# 舊的 checkout 只取了 libobs，補上 OBS 主視窗的 API 標頭
+if (-not (Test-Path (Join-Path $repoRoot 'third_party\obs-src\frontend\api\obs-frontend-api.h'))) {
+    & git -C (Join-Path $repoRoot 'third_party\obs-src') sparse-checkout add frontend/api
+}
+
+& (Join-Path $PSScriptRoot 'Get-Qt.ps1')
 
 # 語系檔的佔位符若與英文版不符，log 的格式字串在執行期就會讀錯參數，
 # 所以在建置前先擋下來。

@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.24)
 
-project(obs-pickcapture VERSION 0.1.0 LANGUAGES CXX)
+project(obs-pickcapture VERSION 0.2.0 LANGUAGES CXX)
 
 if(NOT WIN32)
   message(FATAL_ERROR "obs-pickcapture 只支援 Windows（依賴 DWM、Win32 視窗列舉與 monitor_capture）。")
@@ -28,6 +28,15 @@ if(NOT EXISTS "${OBS_LIB_DIR}/obs.lib")
   message(FATAL_ERROR "找不到 ${OBS_LIB_DIR}/obs.lib。請先執行 tools/Make-ObsLib.ps1。")
 endif()
 
+if(NOT EXISTS "${OBS_LIB_DIR}/obs-frontend-api.lib" OR NOT EXISTS "${OBS_SRC_DIR}/frontend/api/obs-frontend-api.h")
+  message(FATAL_ERROR "找不到 obs-frontend-api 的匯入函式庫或標頭。請執行 tools/Build.ps1，它會自動補齊。")
+endif()
+
+# 來源工具列上的下拉選單是 Qt 元件。只需要標頭與匯入函式庫，執行時用 OBS 自帶的 Qt DLL。
+set(QT_DIR_ROOT "${CMAKE_SOURCE_DIR}/third_party/qt6" CACHE PATH "Qt 6 開發檔目錄（tools/Get-Qt.ps1 會下載）")
+list(PREPEND CMAKE_PREFIX_PATH "${QT_DIR_ROOT}")
+find_package(Qt6 REQUIRED COMPONENTS Widgets)
+
 if(EXISTS "${OBS_LIB_DIR}/obs-version.txt")
   file(READ "${OBS_LIB_DIR}/obs-version.txt" _obs_lib_version)
   string(STRIP "${_obs_lib_version}" _obs_lib_version)
@@ -43,6 +52,12 @@ set_target_properties(libobs PROPERTIES
 target_include_directories(libobs SYSTEM INTERFACE
   "${OBS_SRC_DIR}/libobs"
   "${CMAKE_BINARY_DIR}/obs-generated")
+
+add_library(obs-frontend-api SHARED IMPORTED)
+set_target_properties(obs-frontend-api PROPERTIES
+  IMPORTED_IMPLIB "${OBS_LIB_DIR}/obs-frontend-api.lib"
+  IMPORTED_LOCATION "${OBS_LIB_DIR}/obs-frontend-api.lib")
+target_include_directories(obs-frontend-api SYSTEM INTERFACE "${OBS_SRC_DIR}/frontend/api")
 
 # ---------------------------------------------------------------------------
 # 外掛本體
@@ -67,6 +82,8 @@ target_sources(${PROJECT_NAME} PRIVATE
   src/picker/picker.hpp
   src/picker/picker-paint.cpp
   src/picker/picker-paint.hpp
+  src/ui/window-toolbar.cpp
+  src/ui/window-toolbar.hpp
 )
 
 target_include_directories(${PROJECT_NAME} PRIVATE
@@ -82,6 +99,8 @@ target_compile_definitions(${PROJECT_NAME} PRIVATE
 
 target_link_libraries(${PROJECT_NAME} PRIVATE
   libobs
+  obs-frontend-api
+  Qt6::Widgets
   dwmapi
   user32
   gdi32

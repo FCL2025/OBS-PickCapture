@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <atomic>
 #include <cstdint>
+#include <cstring>
 #include <mutex>
 #include <string>
 #include <thread>
@@ -24,6 +25,8 @@ namespace {
 /* ------------------------------------------------------------------------- */
 /* 設定鍵                                                                      */
 /* ------------------------------------------------------------------------- */
+
+constexpr const char *kSourceId = "pick_capture";
 
 constexpr const char *S_MODE = "mode";
 constexpr const char *S_MONITOR_ID = "monitor_id";
@@ -1076,7 +1079,7 @@ obs_properties_t *pc_properties(void *data)
 obs_source_info make_info()
 {
 	obs_source_info info = {};
-	info.id = "pick_capture";
+	info.id = kSourceId;
 	info.type = OBS_SOURCE_TYPE_INPUT;
 	info.output_flags = OBS_SOURCE_VIDEO | OBS_SOURCE_CUSTOM_DRAW | OBS_SOURCE_SRGB;
 	info.icon_type = OBS_ICON_TYPE_DESKTOP_CAPTURE;
@@ -1103,6 +1106,77 @@ void register_pick_capture_source()
 {
 	static obs_source_info info = make_info();
 	obs_register_source(&info);
+}
+
+bool is_pick_capture_source(obs_source_t *source)
+{
+	const char *id = obs_source_get_unversioned_id(source);
+	return id && std::strcmp(id, kSourceId) == 0;
+}
+
+std::vector<WindowChoice> window_choices(obs_source_t *source)
+{
+	std::vector<WindowChoice> choices;
+
+	obs_data_t *settings = obs_source_get_settings(source);
+	if (!settings)
+		return choices;
+
+	/* 借一份暫時的屬性清單來裝，列舉與顯示格式才會跟屬性頁完全一致 */
+	obs_properties_t *props = obs_properties_create();
+	obs_property_t *list =
+		obs_properties_add_list(props, S_WINDOW, "", OBS_COMBO_TYPE_LIST, OBS_COMBO_FORMAT_STRING);
+	fill_window_property_list(list, false);
+
+	const bool window_mode = obs_data_get_int(settings, S_MODE) == MODE_WINDOW;
+	const std::string current = window_mode ? obs_data_get_string(settings, S_WINDOW) : "";
+
+	if (window_mode)
+		ms_check_window_property_setting(props, list, settings, S_WINDOW, 0);
+
+	const size_t count = obs_property_list_item_count(list);
+	for (size_t i = 0; i < count; ++i) {
+		const char *name = obs_property_list_item_name(list, i);
+		const char *value = obs_property_list_item_string(list, i);
+
+		WindowChoice choice;
+		choice.name = name ? name : "";
+		choice.value = value ? value : "";
+		choice.current = !current.empty() && choice.value == current;
+		choice.available = !obs_property_list_item_disabled(list, i);
+		choices.push_back(std::move(choice));
+	}
+
+	obs_properties_destroy(props);
+	obs_data_release(settings);
+	return choices;
+}
+
+bool select_window(obs_source_t *source, const std::string &window)
+{
+	if (window.empty())
+		return false;
+
+	obs_data_t *settings = obs_source_get_settings(source);
+	if (!settings)
+		return false;
+
+	const bool unchanged = obs_data_get_int(settings, S_MODE) == MODE_WINDOW &&
+			       window == obs_data_get_string(settings, S_WINDOW);
+	obs_data_release(settings);
+	if (unchanged)
+		return false;
+
+	obs_data_t *changes = obs_data_create();
+	obs_data_set_int(changes, S_MODE, MODE_WINDOW);
+	obs_data_set_string(changes, S_WINDOW, window.c_str());
+	/* 子區域是相對於舊視窗框的，換了視窗就沒有意義 */
+	obs_data_set_bool(changes, S_USE_SUBRECT, false);
+	/* 新視窗不一定在原本那台螢幕上，改回自動判斷 */
+	obs_data_set_string(changes, S_MONITOR_ID, "");
+	obs_source_update(source, changes);
+	obs_data_release(changes);
+	return true;
 }
 
 } // namespace pc

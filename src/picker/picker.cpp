@@ -131,7 +131,8 @@ struct Session {
 
 	DragMode drag = DragMode::None;
 	int drag_handle = -1;
-	POINT drag_origin = {};  /* 開始拖曳的桌面座標 */
+	POINT press_point = {};  /* 按下滑鼠的實際位置，用來分辨單擊與拖曳 */
+	POINT drag_origin = {};  /* 開始拖曳的桌面座標（可能已吸附） */
 	Rect drag_start_rect;    /* 開始拖曳時的選取矩形 */
 	bool snapping = true;
 
@@ -262,6 +263,7 @@ void set_selection(Session *session, const Rect &rect)
 {
 	session->view.selection = rect;
 	session->view.has_selection = rect.valid();
+	session->view.selection_is_initial = false;
 	session->view.hint = session->view.has_selection ? session->hint_selected : session->hint_idle;
 }
 
@@ -353,8 +355,15 @@ LPCWSTR cursor_for_handle(int handle)
 
 void finish(Session *session, bool accept)
 {
+	/* 視窗要等 WM_CLOSE 才真的關掉，這之間還可能收到雙擊的第二下之類的訊息 */
+	if (session->done)
+		return;
+
 	if (accept && session->view.has_selection && session->view.selection.valid()) {
 		Rect region = session->view.selection;
+
+		/* 要在夾到桌面之前判斷：視窗有一部分在螢幕外時，夾過的矩形會跟外框不同 */
+		const bool whole_window = region == session->anchor_frame;
 
 		/* 夾到虛擬桌面內，避免拖出畫面產生無效座標 */
 		region = region.intersected(session->bounds);
@@ -371,7 +380,7 @@ void finish(Session *session, bool accept)
 				session->result.window_setting = window_setting_string(session->anchor_window);
 				session->result.window_frame = session->anchor_frame;
 
-				if (region == session->anchor_frame) {
+				if (whole_window) {
 					session->result.kind = PickKind::Window;
 				} else {
 					session->result.kind = PickKind::WindowSubRect;
@@ -389,6 +398,14 @@ void finish(Session *session, bool accept)
 	PostMessageW(session->hwnd, WM_CLOSE, 0, 0);
 }
 
+/* 從按下到現在幾乎沒有位移＝單擊。一定要拿實際按下的位置比，不能用吸附過的
+ * drag_origin，否則點在視窗邊緣附近時會被誤判成拖曳。 */
+bool is_click(const Session *session, POINT desktop)
+{
+	return std::abs(desktop.x - session->press_point.x) <= kClickSlop &&
+	       std::abs(desktop.y - session->press_point.y) <= kClickSlop;
+}
+
 void on_mouse_move(Session *session, POINT desktop)
 {
 	session->view.cursor_x = desktop.x;
@@ -401,6 +418,10 @@ void on_mouse_move(Session *session, POINT desktop)
 		break;
 	}
 	case DragMode::Moving: {
+		/* 手抖個一兩像素不算搬移，放開時還是當成單擊視窗 */
+		if (session->view.selection_is_initial && is_click(session, desktop))
+			break;
+
 		const int32_t dx = desktop.x - session->drag_origin.x;
 		const int32_t dy = desktop.y - session->drag_origin.y;
 		set_selection(session, session->drag_start_rect.offset(dx, dy));
@@ -427,7 +448,8 @@ void on_mouse_move(Session *session, POINT desktop)
 	}
 	case DragMode::None:
 	default: {
-		if (!session->view.has_selection && session->options.allow_window_pick) {
+		if ((!session->view.has_selection || session->view.selection_is_initial) &&
+		    session->options.allow_window_pick) {
 			const WindowSnapshot *hovered = window_at(session, desktop.x, desktop.y);
 			if (hovered) {
 				session->view.hover_window = hovered->hwnd;
@@ -451,6 +473,7 @@ void on_lbutton_down(Session *session, POINT desktop)
 {
 	SetCapture(session->hwnd);
 
+	session->press_point = desktop;
 	session->drag_origin = desktop;
 	session->drag_start_rect = session->view.selection;
 
@@ -497,22 +520,29 @@ void on_lbutton_up(Session *session, POINT desktop)
 	ReleaseCapture();
 
 	const bool was_creating = session->drag == DragMode::Creating;
-	const int32_t dx = std::abs(desktop.x - session->drag_origin.x);
-	const int32_t dy = std::abs(desktop.y - session->drag_origin.y);
+
+	/* 單擊落在「重新選取」帶進來的舊範圍裡：使用者要的是底下那個視窗，
+	 * 不是把舊範圍搬移零個像素。 */
+	const bool was_on_initial = session->drag == DragMode::Moving && session->view.selection_is_initial;
 
 	session->drag = DragMode::None;
 	session->drag_handle = -1;
 	session->view.dragging = false;
 
-	if (was_creating && dx <= kClickSlop && dy <= kClickSlop) {
-		/* 幾乎沒有位移＝單擊：選取整個視窗 */
+	if ((was_creating || was_on_initial) && is_click(session, desktop)) {
 		const WindowSnapshot *hovered = window_at(session, desktop.x, desktop.y);
 		if (session->options.allow_window_pick && hovered) {
 			session->anchor_window = hovered->hwnd;
 			session->anchor_frame = hovered->frame;
 			session->view.subrect_mode = false;
 			set_selection(session, hovered->frame);
-		} else {
+
+			/* 單擊視窗就直接完成；按著 Ctrl 則留在畫面上，讓使用者用把手微調 */
+			if ((GetKeyState(VK_CONTROL) & 0x8000) == 0) {
+				finish(session, true);
+				return;
+			}
+		} else if (was_creating) {
 			clear_anchor(session);
 			set_selection(session, Rect{});
 		}
@@ -770,6 +800,8 @@ PickResult run_overlay(const PickOptions &options)
 	if (options.initial.valid()) {
 		set_selection(&session, options.initial);
 		clear_anchor(&session);
+		session.view.selection_is_initial = true;
+		session.view.hint = session.hint_idle;
 	}
 
 	POINT cursor = {};

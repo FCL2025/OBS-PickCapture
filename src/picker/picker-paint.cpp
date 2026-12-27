@@ -321,7 +321,8 @@ void PickerCanvas::paint(HDC target, const PickerViewState &state)
 		const Gdiplus::Font small_font(&family, 11.0f, Gdiplus::FontStyleRegular, Gdiplus::UnitPixel);
 
 		/* 3) 尚未選取時，高亮游標底下的視窗（用它真正的圓角形狀） */
-		if (!show_selection && state.hover_window && state.hover_frame.valid()) {
+		if ((!show_selection || state.selection_is_initial) && state.hover_window &&
+		    state.hover_frame.valid()) {
 			const Rect hover = to_client(state.hover_frame);
 
 			BitBlt(back_dc_, hover.x, hover.y, hover.cx, hover.cy, screen_dc_, hover.x, hover.y,

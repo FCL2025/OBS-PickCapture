@@ -24,6 +24,10 @@ struct PickerViewState {
 	Rect selection;
 	bool has_selection = false;
 
+	/* 選取是「重新選取」帶進來的舊範圍，使用者還沒動過它。
+	 * 這時仍然可以挑視窗，所以照樣要高亮游標底下的視窗。 */
+	bool selection_is_initial = false;
+
 	/* 滑鼠位置（桌面座標） */
 	int32_t cursor_x = 0;
 	int32_t cursor_y = 0;

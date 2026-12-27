@@ -31,6 +31,11 @@ if (-not (Test-Path $vcvars)) { throw "找不到 vcvars64.bat：$vcvars" }
 $includes = @(
     (Join-Path $repoRoot 'src'),
     (Join-Path $repoRoot 'third_party\obs-src\libobs'),
+    (Join-Path $repoRoot 'third_party\obs-src\frontend\api'),
+    (Join-Path $repoRoot 'third_party\qt6\include'),
+    (Join-Path $repoRoot 'third_party\qt6\include\QtCore'),
+    (Join-Path $repoRoot 'third_party\qt6\include\QtGui'),
+    (Join-Path $repoRoot 'third_party\qt6\include\QtWidgets'),
     (Join-Path $repoRoot 'build\obs-generated'),
     (Join-Path $repoRoot 'build\generated')
 )
@@ -44,7 +49,7 @@ foreach ($inc in $includes) {
 # 我們自己的 src 用 /I，libobs 等第三方標頭用 /external:I 以壓掉它們的警告
 $incArgs = "/I`"$($includes[0])`" " + (($includes[1..($includes.Count - 1)] | ForEach-Object { "/external:I`"$_`"" }) -join ' ')
 $defs    = '/DWIN32_LEAN_AND_MEAN /DNOMINMAX /DUNICODE /D_UNICODE /D_CRT_SECURE_NO_WARNINGS'
-$flags   = "/nologo /c /EHsc /std:c++17 /W4 /permissive- /utf-8 /Zs /external:W0"
+$flags   = "/nologo /c /EHsc /std:c++17 /W4 /permissive- /Zc:__cplusplus /utf-8 /Zs /external:W0"
 
 $failed = @()
 foreach ($file in $Files) {

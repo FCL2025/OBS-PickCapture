@@ -15,13 +15,13 @@
     產出目錄，預設 <repo>\third_party\obs-lib
 
 .PARAMETER Dlls
-    要處理的 DLL 名稱（不含副檔名），預設只有 obs
+    要處理的 DLL 名稱（不含副檔名），預設 obs（libobs）與 obs-frontend-api（OBS 主視窗的 API）
 #>
 [CmdletBinding()]
 param(
     [string]   $ObsBin = 'C:\Program Files\obs-studio\bin\64bit',
     [string]   $OutDir,
-    [string[]] $Dlls   = @('obs')
+    [string[]] $Dlls   = @('obs', 'obs-frontend-api')
 )
 
 $ErrorActionPreference = 'Stop'

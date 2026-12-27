@@ -3,6 +3,7 @@
 #include "monitor-pool.hpp"
 #include "pick-capture-source.hpp"
 #include "plugin-support.hpp"
+#include "ui/window-toolbar.hpp"
 
 OBS_DECLARE_MODULE()
 OBS_MODULE_USE_DEFAULT_LOCALE(PLUGIN_NAME, "en-US")
@@ -22,6 +23,7 @@ bool obs_module_load(void)
 		LIBOBS_API_PATCH_VER, obs_get_version_string());
 
 	pc::register_pick_capture_source();
+	pc::register_window_toolbar();
 
 	PC_INFO("%s", LT_("PickCapture.Log.Loaded"));
 	return true;

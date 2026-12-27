@@ -39,7 +39,7 @@ struct PickOptions {
 	 * 使用者可在覆蓋層中按空白鍵切換。 */
 	bool hide_obs = true;
 
-	/* 是否啟用「滑過視窗自動高亮、單擊即選取整個視窗」。 */
+	/* 是否啟用「滑過視窗自動高亮、單擊即選取整個視窗並結束」。 */
 	bool allow_window_pick = true;
 };
 

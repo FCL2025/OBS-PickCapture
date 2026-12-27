@@ -6,8 +6,12 @@
  *   picker-probe.exe                    手動操作（自己拖、自己按 Enter）
  *   picker-probe.exe --auto             自動拉一個已知的框，再比對回傳值
  *   picker-probe.exe --auto-window <關鍵字>
- *                                       自動單擊標題含該關鍵字的視窗，
- *                                       驗證視窗命中測試與 OBS 視窗字串編碼
+ *                                       自動單擊標題含該關鍵字的視窗，驗證單擊後
+ *                                       不必按 Enter 就直接完成，以及視窗命中測試
+ *                                       與 OBS 視窗字串編碼
+ *     後面可再加：
+ *       --initial                       模擬「重新選取」：先帶入一塊蓋住點擊位置的舊範圍
+ *       --ctrl                          Ctrl+單擊，驗證它會停下來等 Enter
  *
  * 內建看門狗：不管發生什麼事，12 秒後一定強制結束，
  * 絕不會把一個全螢幕覆蓋層卡在使用者畫面上。
@@ -60,6 +64,15 @@ void send_key(WORD vk)
 	SendInput(2, input, sizeof(INPUT));
 }
 
+void send_ctrl(bool down)
+{
+	INPUT input = {};
+	input.type = INPUT_KEYBOARD;
+	input.ki.wVk = VK_CONTROL;
+	input.ki.dwFlags = down ? 0 : KEYEVENTF_KEYUP;
+	SendInput(1, &input, sizeof(input));
+}
+
 void synthesise_drag()
 {
 	/* 等覆蓋層真的出現 */
@@ -85,20 +98,40 @@ void synthesise_drag()
 	send_key(VK_RETURN);
 }
 
-/* 單擊視窗中央，然後 Enter */
-void synthesise_window_click(int x, int y)
+HWND overlay_window()
+{
+	return FindWindowW(L"PickCaptureOverlay", nullptr);
+}
+
+/* --ctrl 時，單擊後覆蓋層應該還開著 */
+bool g_overlay_waited = false;
+
+/* 單擊視窗中央。一般單擊不送 Enter —— 覆蓋層應該自己結束。 */
+void synthesise_window_click(int x, int y, bool ctrl)
 {
 	Sleep(1200);
 
 	SetCursorPos(x, y);
 	Sleep(250); /* 讓 WM_MOUSEMOVE 先跑過命中測試、畫出高亮 */
 
+	if (ctrl)
+		send_ctrl(true);
 	send_mouse(MOUSEEVENTF_LEFTDOWN);
 	Sleep(60);
 	send_mouse(MOUSEEVENTF_LEFTUP);
 	Sleep(300);
 
-	send_key(VK_RETURN);
+	if (ctrl) {
+		send_ctrl(false);
+		Sleep(100);
+
+		/* 直接送給覆蓋層而不是用 SendInput：萬一它已經關了，
+		 * Enter 才不會打進使用者的其他視窗。 */
+		if (HWND overlay = overlay_window()) {
+			g_overlay_waited = true;
+			PostMessageW(overlay, WM_KEYDOWN, VK_RETURN, 0);
+		}
+	}
 }
 
 /* 找出標題含有 needle 的可挑選視窗，回傳它的外框 */
@@ -157,6 +190,13 @@ int wmain(int argc, wchar_t **argv)
 	const bool drag_mode = argc > 1 && std::wcscmp(argv[1], L"--auto") == 0;
 	const bool window_mode = argc > 2 && std::wcscmp(argv[1], L"--auto-window") == 0;
 
+	bool with_initial = false;
+	bool with_ctrl = false;
+	for (int i = 3; i < argc; ++i) {
+		with_initial = with_initial || std::wcscmp(argv[i], L"--initial") == 0;
+		with_ctrl = with_ctrl || std::wcscmp(argv[i], L"--ctrl") == 0;
+	}
+
 	CreateThread(nullptr, 0, watchdog, nullptr, 0, nullptr);
 
 	/* SetForegroundWindow 只有在自己已經是前景行程時才會成功，
@@ -169,6 +209,9 @@ int wmain(int argc, wchar_t **argv)
 	std::string expected_setting;
 
 	std::thread input_thread;
+
+	pc::PickOptions options;
+	options.hide_obs = false; /* 沒有 OBS 要藏 */
 
 	if (drag_mode) {
 		printf("自動模式：將拉出 %d,%d → %d,%d 的框\n", kDragX0, kDragY0, kDragX1, kDragY1);
@@ -201,13 +244,13 @@ int wmain(int argc, wchar_t **argv)
 		printf("該點 Z 序最上層的視窗是「%ls」，外框 %d,%d %dx%d\n", topmost_title, expected_frame.x,
 		       expected_frame.y, expected_frame.cx, expected_frame.cy);
 
-		input_thread = std::thread(synthesise_window_click, cx, cy);
+		input_thread = std::thread(synthesise_window_click, cx, cy, with_ctrl);
+
+		if (with_initial)
+			options.initial = pc::Rect{cx - 200, cy - 150, 400, 300};
 	} else {
 		printf("手動模式：自己拖一個框，Enter 確認、Esc 取消（12 秒後自動結束）\n");
 	}
-
-	pc::PickOptions options;
-	options.hide_obs = false; /* 沒有 OBS 要藏 */
 
 	const pc::PickResult result = pc::run_picker(options);
 
@@ -229,7 +272,7 @@ int wmain(int argc, wchar_t **argv)
 
 	if (window_mode) {
 		const bool ok = result.kind == pc::PickKind::Window && result.region == expected_frame &&
-				result.window_setting == expected_setting;
+				result.window_setting == expected_setting && g_overlay_waited == with_ctrl;
 		printf("\n預期      : Window，區域 %d,%d %dx%d\n", expected_frame.x, expected_frame.y,
 		       expected_frame.cx, expected_frame.cy);
 		printf("預期字串  : %s\n", expected_setting.c_str());
